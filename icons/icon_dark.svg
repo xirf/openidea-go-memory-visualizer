@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+  <rect x="4" y="4" width="32" height="32" rx="7" fill="#2B2D30" stroke="#43454A" stroke-width="1.5"/>
+  <!-- Row 1: 8-byte aligned Go cyan block -->
+  <rect x="9" y="9" width="22" height="6" rx="1.5" fill="#00ADD8"/>
+  <!-- Row 2: 2-byte field + 6-byte padding -->
+  <rect x="9" y="17" width="8" height="6" rx="1.5" fill="#548AF7"/>
+  <rect x="19" y="17" width="12" height="6" rx="1.5" fill="#E0A82E" fill-opacity="0.22" stroke="#E0A82E" stroke-width="1" stroke-dasharray="2 1.5"/>
+  <!-- Row 3: packed fields -->
+  <rect x="9" y="25" width="10" height="6" rx="1.5" fill="#57965C"/>
+  <rect x="21" y="25" width="10" height="6" rx="1.5" fill="#00ADD8"/>
+</svg>

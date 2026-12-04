@@ -1,0 +1,4 @@
+/target
+/dist/*.oiplugin
+/dist/SHA256SUMS.txt
+.DS_Store

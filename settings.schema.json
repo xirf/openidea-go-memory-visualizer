@@ -1,0 +1,97 @@
+{
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Enable Go Memory Layout Visualizer",
+      "description": "Master toggle for inline memory annotations, padding highlights, diagnostics, and code lenses.",
+      "group": "General",
+      "default": true
+    },
+    "defaultArchitecture": {
+      "type": "string",
+      "title": "Target Architecture",
+      "description": "Go target architecture used to calculate field sizes, pointer width, and alignment rules.",
+      "enum": ["amd64", "arm64", "386", "arm", "wasm"],
+      "group": "General",
+      "default": "amd64"
+    },
+    "optimizationStrategy": {
+      "type": "string",
+      "title": "Optimization Strategy",
+      "description": "Balanced (Size + GC ptrdata) places pointer-bearing fields before non-pointer scalars of equal alignment to shrink the Go GC scan prefix. Size Only sorts purely by alignment and size.",
+      "enum": ["balanced-gc", "size-only"],
+      "group": "Optimization",
+      "default": "balanced-gc"
+    },
+    "confirmBeforeOptimize": {
+      "type": "boolean",
+      "title": "Confirm Before Optimizing",
+      "description": "Ask for confirmation with a before/after summary before rewriting struct fields from editor commands or code lenses.",
+      "group": "Optimization",
+      "default": true
+    },
+    "showMemoryMap": {
+      "type": "boolean",
+      "title": "Show Graphical Memory Map",
+      "description": "Display the interactive byte-level memory grid in the Go Memory Layout tool window.",
+      "group": "Visualizer UI",
+      "default": true
+    },
+    "showInlineAnnotations": {
+      "type": "boolean",
+      "title": "Show Inline Memory Annotations",
+      "description": "Display inlay hints with byte offsets, sizes, padding, and optimization potential on Go structs and fields.",
+      "group": "Editor",
+      "default": true
+    },
+    "highlightPadding": {
+      "type": "boolean",
+      "title": "Highlight Padded Fields",
+      "description": "Add subtle editor decorations on struct fields that introduce compiler padding.",
+      "group": "Editor",
+      "default": true
+    },
+    "showCodeLenses": {
+      "type": "boolean",
+      "title": "Show Struct Code Lenses",
+      "description": "Show clickable Optimize Layout and Memory Map lenses above Go struct declarations.",
+      "group": "Editor",
+      "default": true
+    },
+    "paddingWarningThreshold": {
+      "type": "integer",
+      "title": "Padding Warning Threshold (bytes)",
+      "description": "Minimum saveable bytes required to raise a Warning diagnostic (smaller savings use Hint).",
+      "group": "Diagnostics",
+      "default": 8
+    },
+    "showCacheLineWarnings": {
+      "type": "boolean",
+      "title": "Show 64-Byte Cache-Line Warnings",
+      "description": "Report Info diagnostics when structs span multiple 64-byte CPU cache lines, straddle boundaries, or risk false sharing.",
+      "group": "Diagnostics",
+      "default": true
+    },
+    "showGcScanHints": {
+      "type": "boolean",
+      "title": "Show GC Pointer-Scan Hints",
+      "description": "Report Hint diagnostics when reordering pointer-bearing fields shrinks the Go GC ptrdata scan prefix.",
+      "group": "Diagnostics",
+      "default": true
+    },
+    "useKnownStdlibTypes": {
+      "type": "boolean",
+      "title": "Use Known Stdlib Type Layouts",
+      "description": "Use exact Go ABI sizes and alignments for common standard library types (time.Time, sync.Mutex, atomic.*, io.Reader, etc.).",
+      "group": "Analysis",
+      "default": true
+    },
+    "resolvePackageTypes": {
+      "type": "boolean",
+      "title": "Resolve Same-Package Types",
+      "description": "Scan sibling .go files in the same package directory to resolve referenced structs, type aliases, interfaces, and integer constants.",
+      "group": "Analysis",
+      "default": true
+    }
+  }
+}

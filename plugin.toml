@@ -1,0 +1,150 @@
+id = "xirf.go-memory-visualizer"
+name = "Go Memory Layout Visualizer"
+version = "0.1.0"
+description = "Interactive Go struct memory layout visualizer, padding & 64-byte cache-line analyzer, Go GC ptrdata optimizer, and one-click field reorderer designed for OpenIDEA."
+authors = ["xirf", "RhinoSoftware (original VS Code Go Memory Visualizer inspiration)"]
+homepage = "https://github.com/xirf/openidea-go-memory-visualizer"
+license = "MIT"
+change-notes = "0.1.0 — Initial release: Go ABI calculator (amd64/arm64/386/arm/wasm), inlay hints, padding decorations, markdown hover with ASCII byte map, quick-fix & CodeLens optimizer, GC ptrdata & heap size class analysis, 64B cache-line & false-sharing checks, native diff preview, workspace scan, and IntelliJ-native tool window UI."
+categories = ["languages", "tools"]
+icon = "icons/icon.svg"
+icon-dark = "icons/icon_dark.svg"
+engines.openidea = "^1.17"
+wasm = "dist/plugin.wasm"
+activation = [
+  "on-event:file-opened",
+  "on-event:file-saved",
+  "on-event:editor-focused",
+  "on-event:document-changed",
+  "on-event:caret-moved",
+  "on-event:settings-changed",
+  "on-view:memory-layout",
+  "on-command:*",
+]
+
+[capabilities]
+required = ["project.read", "editor.read", "editor.write", "events"]
+optional = ["clipboard", "storage"]
+
+[contributes.settings]
+schema = "settings.schema.json"
+
+[[contributes.providers]]
+languages = ["go"]
+kinds = ["hover", "inlay-hints", "diagnostics", "code-actions", "code-lenses"]
+
+[[contributes.views]]
+id = "memory-layout"
+title = "Go Memory Layout"
+icon = "icons/toolwindow.svg"
+location = "right"
+web = "web/index.html"
+
+[[contributes.statusBar]]
+id = "status"
+text = "Go Mem"
+tooltip = "Go Memory Layout Visualizer — Click to open tool window"
+command = "open-visualizer"
+align = "right"
+priority = 190
+
+[[contributes.commands]]
+id = "open-visualizer"
+title = "Go Memory: Open Memory Layout Visualizer"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "toggle-enabled"
+title = "Go Memory: Enable / Disable Visualizer"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "toggle-memory-map"
+title = "Go Memory: Show / Hide Graphical Memory Map"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "optimize-struct"
+title = "Go Memory: Optimize Struct Layout"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "optimize-file"
+title = "Go Memory: Optimize All Structs in File"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "preview-diff"
+title = "Go Memory: Preview Optimization Diff"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "inspect-struct"
+title = "Go Memory: Inspect Struct in Tool Window"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "toggle-architecture"
+title = "Go Memory: Switch Target Architecture"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "toggle-strategy"
+title = "Go Memory: Switch Optimization Strategy"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "compare-architectures"
+title = "Go Memory: Compare Layout Across Architectures"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "analyze-workspace"
+title = "Go Memory: Analyze Workspace Structs"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "export-report"
+title = "Go Memory: Export Memory Layout Report"
+category = "Go Memory"
+
+[[contributes.commands]]
+id = "copy-ascii-map"
+title = "Go Memory: Copy ASCII Memory Map"
+category = "Go Memory"
+
+[[contributes.menus]]
+menu = "tools"
+command = "open-visualizer"
+
+[[contributes.menus]]
+menu = "tools"
+command = "toggle-enabled"
+
+[[contributes.menus]]
+menu = "tools"
+command = "optimize-file"
+
+[[contributes.menus]]
+menu = "tools"
+command = "analyze-workspace"
+
+[[contributes.menus]]
+menu = "tools"
+command = "compare-architectures"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "optimize-struct"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "preview-diff"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "inspect-struct"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "copy-ascii-map"
