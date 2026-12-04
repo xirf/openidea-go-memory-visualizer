@@ -171,7 +171,8 @@ pub struct ParsedField {
     pub line: u32,
     /// 0-based inclusive end line of the field declaration.
     pub end_line: u32,
-    /// Byte offset of the line start (or field start) in the source.
+    /// Byte offset span `(start, end)` of this field statement in the parsed source.
+    pub stmt_span: Option<(usize, usize)>,
     pub is_embedded: bool,
     pub tag: Option<String>,
     pub comment: Option<String>,
@@ -187,6 +188,8 @@ pub struct ParsedStruct {
     pub line: u32,
     /// 0-based line of the closing `}`.
     pub end_line: u32,
+    /// Balanced byte offset span `(open_brace, close_brace)` of the struct body, if closed cleanly.
+    pub body_span: Option<(usize, usize)>,
     pub fields: Vec<ParsedField>,
     pub is_inline_single_line: bool,
 }

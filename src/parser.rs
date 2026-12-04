@@ -147,10 +147,16 @@ fn parse_single_type_spec(
     if starts_with_keyword(bytes, i, b"struct") {
         let after_kw = skip_ws_and_comments(bytes, i + 6);
         if after_kw < len && bytes[after_kw] == b'{' {
-            let body_end = skip_balanced(bytes, after_kw, b'{', b'}');
+            let balanced_end = skip_balanced_checked(bytes, after_kw, b'{', b'}');
+            let body_end = balanced_end.unwrap_or(len);
             if !is_alias {
                 let decl_line = offset_to_line(line_starts, decl_offset);
                 let end_line = offset_to_line(line_starts, body_end.saturating_sub(1));
+                let body_span = balanced_end.and_then(|end| {
+                    let close = end.checked_sub(1)?;
+                    (close > after_kw && bytes.get(close) == Some(&b'}'))
+                        .then_some((after_kw, close))
+                });
                 let body_start = after_kw + 1;
                 let body_close = body_end.saturating_sub(1).max(body_start);
                 let fields = parse_struct_body(
@@ -164,6 +170,7 @@ fn parse_single_type_spec(
                     name: name.to_owned(),
                     line: decl_line,
                     end_line,
+                    body_span,
                     fields,
                     is_inline_single_line: decl_line == end_line,
                 });
@@ -311,13 +318,15 @@ fn parse_field_statement(
         return Vec::new();
     }
 
+    let stmt_span = Some((stmt_offset, stmt_offset + trimmed_end_raw.len()));
     let start_line = offset_to_line(line_starts, stmt_offset);
     let end_offset = stmt_offset + trimmed_end_raw.len().saturating_sub(1);
     let end_line = offset_to_line(line_starts, end_offset);
 
-    // Separate optional trailing raw-string / quoted tag (`...`).
-    let (without_tag, tag) = extract_trailing_tag(trimmed_end_raw);
-    let core = strip_comments(without_tag).trim().to_owned();
+    // Strip comments before extracting trailing raw-string / quoted tag (`...`).
+    let uncommented = strip_comments(trimmed_end_raw);
+    let (without_tag, tag) = extract_trailing_tag(&uncommented);
+    let core = without_tag.trim().to_owned();
     if core.is_empty() {
         return Vec::new();
     }
@@ -338,6 +347,7 @@ fn parse_field_statement(
             type_name: clean_type_text(&core),
             line: start_line,
             end_line,
+            stmt_span,
             is_embedded: true,
             tag,
             comment: None,
@@ -359,6 +369,7 @@ fn parse_field_statement(
             type_name: clean_type_text(&core),
             line: start_line,
             end_line,
+            stmt_span,
             is_embedded: true,
             tag,
             comment: None,
@@ -397,6 +408,7 @@ fn parse_field_statement(
             type_name: type_part.clone(),
             line: start_line,
             end_line,
+            stmt_span,
             is_embedded: false,
             tag: tag.clone(),
             comment: None,
@@ -407,10 +419,59 @@ fn parse_field_statement(
 
 fn extract_trailing_tag(s: &str) -> (&str, Option<String>) {
     let trimmed = s.trim_end();
-    if trimmed.ends_with('`') {
-        if let Some(open_idx) = trimmed[..trimmed.len() - 1].rfind('`') {
-            let tag = trimmed[open_idx..].to_owned();
-            return (&trimmed[..open_idx], Some(tag));
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    let mut brace = 0usize;
+    let mut paren = 0usize;
+    let mut bracket = 0usize;
+    let mut last_top_level_tag: Option<(usize, usize)> = None;
+
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'`' if brace == 0 && paren == 0 && bracket == 0 => {
+                if let Some(next) = skip_closed_string_or_rune(bytes, i) {
+                    last_top_level_tag = Some((i, next));
+                    i = next;
+                } else {
+                    break;
+                }
+            }
+            b'"' | b'`' | b'\'' => {
+                i = skip_string_or_rune(bytes, i);
+            }
+            b'{' => {
+                brace += 1;
+                i += 1;
+            }
+            b'}' => {
+                brace = brace.saturating_sub(1);
+                i += 1;
+            }
+            b'(' => {
+                paren += 1;
+                i += 1;
+            }
+            b')' => {
+                paren = paren.saturating_sub(1);
+                i += 1;
+            }
+            b'[' => {
+                bracket += 1;
+                i += 1;
+            }
+            b']' => {
+                bracket = bracket.saturating_sub(1);
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+
+    if let Some((open_idx, close_end)) = last_top_level_tag {
+        if close_end == bytes.len() && open_idx > 0 {
+            return (&trimmed[..open_idx], Some(trimmed[open_idx..close_end].to_owned()));
         }
     }
     (trimmed, None)
@@ -640,35 +701,56 @@ fn skip_block_comment(bytes: &[u8], mut i: usize) -> usize {
     bytes.len()
 }
 
-fn skip_string_or_rune(bytes: &[u8], start: usize) -> usize {
+pub(crate) fn skip_closed_string_or_rune(bytes: &[u8], start: usize) -> Option<usize> {
     let quote = bytes[start];
     let mut i = start + 1;
     if quote == b'`' {
         while i < bytes.len() {
             if bytes[i] == b'`' {
-                return i + 1;
+                return Some(i + 1);
             }
             i += 1;
         }
-        return bytes.len();
+        return None;
     }
     while i < bytes.len() {
         if bytes[i] == b'\\' {
-            i = (i + 2).min(bytes.len());
+            i += 2;
             continue;
         }
         if bytes[i] == quote {
-            return i + 1;
+            return Some(i + 1);
         }
         if bytes[i] == b'\n' {
-            return i;
+            return None;
         }
         i += 1;
+    }
+    None
+}
+
+fn skip_string_or_rune(bytes: &[u8], start: usize) -> usize {
+    if let Some(end) = skip_closed_string_or_rune(bytes, start) {
+        return end;
+    }
+    let quote = bytes[start];
+    let mut i = start + 1;
+    if quote != b'`' {
+        while i < bytes.len() {
+            if bytes[i] == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if bytes[i] == b'\n' {
+                return i;
+            }
+            i += 1;
+        }
     }
     bytes.len()
 }
 
-fn skip_balanced(bytes: &[u8], start: usize, open: u8, close: u8) -> usize {
+fn skip_balanced_checked(bytes: &[u8], start: usize, open: u8, close: u8) -> Option<usize> {
     let mut i = start + 1;
     let mut depth = 1usize;
     while i < bytes.len() && depth > 0 {
@@ -693,7 +775,11 @@ fn skip_balanced(bytes: &[u8], start: usize, open: u8, close: u8) -> usize {
             _ => i += 1,
         }
     }
-    i
+    (depth == 0).then_some(i)
+}
+
+fn skip_balanced(bytes: &[u8], start: usize, open: u8, close: u8) -> usize {
+    skip_balanced_checked(bytes, start, open, close).unwrap_or(bytes.len())
 }
 
 fn scan_type_expr_end(bytes: &[u8], start: usize) -> usize {

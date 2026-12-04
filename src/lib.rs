@@ -1750,4 +1750,139 @@ type Sparse struct {
         assert!(!plugin.settings.enabled);
         assert!(mock.styled_decorations().is_empty());
     }
+
+    fn apply_preferred_quickfix(source: &str, cursor_line: u32) -> Option<String> {
+        let mock = MockHost::install();
+        mock.open_editor("/project/demo.go", "go", source, &[(cursor_line, 0, cursor_line, 0)]);
+
+        let mut plugin = GoMemoryPlugin::default();
+        let doc = Document {
+            path: "/project/demo.go".into(),
+            language: "go".into(),
+            version: 1,
+            text: source.into(),
+        };
+
+        let actions = plugin.code_actions(
+            &doc,
+            Range::new(Position::new(cursor_line, 0), Position::new(cursor_line, 0)),
+        );
+        let preferred = actions
+            .into_iter()
+            .find(|a| a.preferred && a.kind.as_deref() == Some("quickfix"))?;
+        let edits = preferred
+            .edits
+            .iter()
+            .find(|(path, _)| path == "/project/demo.go")
+            .map(|(_, edits)| edits.as_slice())?;
+        Some(apply_edits_to_string(source, edits))
+    }
+
+    fn assert_go_compiles(source: &str, label: &str) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let dir = std::env::temp_dir();
+        let go_path = dir.join(format!("openidea_gomem_{pid}_{seq}_{label}.go"));
+        let obj_path = dir.join(format!("openidea_gomem_{pid}_{seq}_{label}.o"));
+
+        std::fs::write(&go_path, source).expect("write temp go file");
+        let result = std::process::Command::new("go")
+            .args(["tool", "compile", "-o"])
+            .arg(&obj_path)
+            .arg(&go_path)
+            .output();
+
+        let _ = std::fs::remove_file(&go_path);
+        let _ = std::fs::remove_file(&obj_path);
+
+        match result {
+            Ok(output) => {
+                assert!(
+                    output.status.success(),
+                    "go tool compile failed for {label}:\nstderr:\n{}\nsource:\n{source}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => panic!("failed to spawn `go tool compile` for {label}: {err}"),
+        }
+    }
+
+    #[test]
+    fn quickfix_reorders_inline_struct_preserving_nested_anonymous_struct_fields() {
+        let src = "package demo\ntype Outer struct { A bool; Inner struct { X int64; Y bool }; Z byte; B int64 }\nvar _ = Outer{A: true, Z: 1}\n";
+        let updated = apply_preferred_quickfix(src, 1).expect("preferred quickfix edit");
+
+        assert!(
+            updated.contains("Inner struct { X int64; Y bool }"),
+            "Inner struct must stay intact, got:\n{updated}"
+        );
+
+        let re_parsed = parse_go_file(&updated);
+        assert_eq!(re_parsed.structs.len(), 1);
+        let outer = &re_parsed.structs[0];
+        assert_eq!(outer.name, "Outer");
+        let field_names: Vec<&str> = outer.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(field_names, vec!["Inner", "B", "A", "Z"]);
+        assert_eq!(outer.fields[0].type_name, "struct { X int64; Y bool }");
+
+        let mut calc = MemoryCalculator::new(Architecture::Amd64, true);
+        calc.register_file(&re_parsed);
+        let layout = calc.calculate_struct(outer, OptimizationStrategy::BalancedGc);
+        assert_eq!(layout.total_size, 32);
+        assert_eq!(layout.optimization.bytes_saved, 0);
+
+        assert_go_compiles(&updated, "nested_inline");
+    }
+
+    #[test]
+    fn quickfix_preserves_struct_tags_and_block_comments_in_inline_struct() {
+        let src = concat!(
+            "package demo\n",
+            "type Tagged struct { A bool `json:\"a;b\" xml:\"x}y\"`; /* keep;1 */ B int64 `json:\"b;c\"` /* keep;2 */; C byte \"tag;z\" }\n",
+            "var _ = Tagged{A: true, B: 1, C: 2}\n",
+        );
+        let updated = apply_preferred_quickfix(src, 1).expect("preferred quickfix edit");
+
+        assert!(updated.contains("`json:\"a;b\" xml:\"x}y\"`"), "got:\n{updated}");
+        assert!(updated.contains("`json:\"b;c\"`"), "got:\n{updated}");
+        assert!(updated.contains("\"tag;z\""), "got:\n{updated}");
+        assert!(updated.contains("/* keep;1 */"), "got:\n{updated}");
+        assert!(updated.contains("/* keep;2 */"), "got:\n{updated}");
+
+        let re_parsed = parse_go_file(&updated);
+        assert_eq!(re_parsed.structs.len(), 1);
+        let tagged = &re_parsed.structs[0];
+        let names: Vec<&str> = tagged.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, vec!["B", "A", "C"]);
+
+        let mut calc = MemoryCalculator::new(Architecture::Amd64, true);
+        calc.register_file(&re_parsed);
+        let layout = calc.calculate_struct(tagged, OptimizationStrategy::BalancedGc);
+        assert_eq!(layout.total_size, 16);
+        assert_eq!(layout.optimization.bytes_saved, 0);
+
+        assert_go_compiles(&updated, "tagged_inline");
+    }
+
+    #[test]
+    fn quickfix_preserves_trailing_comment_with_brace_on_inline_struct() {
+        let src = "package demo\ntype WithComment struct { A bool; B int64; C byte } // note: { not; a } struct\nvar _ = WithComment{A: true, B: 1, C: 2}\n";
+        let updated = apply_preferred_quickfix(src, 1).expect("preferred quickfix edit");
+
+        assert_eq!(
+            updated,
+            "package demo\ntype WithComment struct { B int64; A bool; C byte } // note: { not; a } struct\nvar _ = WithComment{A: true, B: 1, C: 2}\n"
+        );
+        assert_go_compiles(&updated, "trailing_comment_inline");
+    }
+
+    #[test]
+    fn quickfix_declines_edit_for_unbalanced_inline_struct() {
+        let src = "package demo\ntype Broken struct { A bool; Inner struct { X int64; Y bool ; B int64 }\n";
+        assert_eq!(apply_preferred_quickfix(src, 1), None);
+    }
 }

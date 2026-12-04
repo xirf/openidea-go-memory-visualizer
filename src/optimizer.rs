@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use openidea_plugin::{Position, Range, TextEdit};
 
 use crate::calculator::{MemoryCalculator, build_optimization_plan};
+use crate::parser::skip_closed_string_or_rune;
 use crate::types::{
     FieldLayout, OptimizationPlan, OptimizationStrategy, ParsedField, ParsedStruct, StructLayout,
 };
@@ -82,6 +83,10 @@ pub fn build_struct_edit(
         return None;
     }
 
+    if parsed_struct.is_inline_single_line {
+        return build_inline_struct_edit(source, parsed_struct, reordered_indices);
+    }
+
     let lines: Vec<&str> = source.split('\n').collect();
     let start_ln = parsed_struct.line as usize;
     let end_ln = parsed_struct.end_line as usize;
@@ -89,11 +94,7 @@ pub fn build_struct_edit(
         return None;
     }
 
-    let replacement = if parsed_struct.is_inline_single_line {
-        rewrite_inline_struct(lines[start_ln], parsed_struct, reordered_indices)?
-    } else {
-        rewrite_multiline_struct(&lines, parsed_struct, reordered_indices)?
-    };
+    let replacement = rewrite_multiline_struct(&lines, parsed_struct, reordered_indices)?;
 
     let original_slice = lines[start_ln..=end_ln].join("\n");
     if replacement == original_slice {
@@ -225,71 +226,227 @@ fn rewrite_multiline_struct(
     Some(out.join("\n"))
 }
 
-fn rewrite_inline_struct(
-    line: &str,
+struct GapInfo {
+    has_semi: bool,
+    comment_after_last_semi: Option<(usize, usize)>,
+}
+
+fn line_byte_bounds(source: &str, target_line: u32) -> Option<(usize, usize)> {
+    let mut current_line = 0u32;
+    let mut start = 0usize;
+    for (idx, b) in source.bytes().enumerate() {
+        if b == b'\n' {
+            if current_line == target_line {
+                return Some((start, idx));
+            }
+            current_line += 1;
+            start = idx + 1;
+        }
+    }
+    if current_line == target_line {
+        Some((start, source.len()))
+    } else {
+        None
+    }
+}
+
+fn skip_closed_block_comment(bytes: &[u8], mut i: usize) -> Option<usize> {
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+            return Some(i + 2);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_balanced_go_fragment(fragment: &str) -> bool {
+    let bytes = fragment.as_bytes();
+    let mut stack: Vec<u8> = Vec::new();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'`' | b'\'' => {
+                let Some(next) = skip_closed_string_or_rune(bytes, i) else {
+                    return false;
+                };
+                i = next;
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
+                // A `//` comment inside a reordered inline fragment would comment out `}`.
+                return false;
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                let Some(next) = skip_closed_block_comment(bytes, i + 2) else {
+                    return false;
+                };
+                i = next;
+            }
+            b'{' => {
+                stack.push(b'}');
+                i += 1;
+            }
+            b'(' => {
+                stack.push(b')');
+                i += 1;
+            }
+            b'[' => {
+                stack.push(b']');
+                i += 1;
+            }
+            b'}' | b')' | b']' => {
+                if stack.pop() != Some(bytes[i]) {
+                    return false;
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+
+    stack.is_empty()
+}
+
+fn scan_inline_gap(gap: &str) -> Option<GapInfo> {
+    let bytes = gap.as_bytes();
+    let mut i = 0usize;
+    let mut has_semi = false;
+    let mut comment_start: Option<usize> = None;
+    let mut comment_end = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i].is_ascii_whitespace() {
+            i += 1;
+        } else if bytes[i] == b';' {
+            if comment_start.is_some() {
+                return None;
+            }
+            has_semi = true;
+            i += 1;
+        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            let end = skip_closed_block_comment(bytes, i + 2)?;
+            if comment_start.is_none() {
+                comment_start = Some(i);
+            }
+            comment_end = end;
+            i = end;
+        } else {
+            return None;
+        }
+    }
+
+    Some(GapInfo {
+        has_semi,
+        comment_after_last_semi: comment_start.map(|s| (s, comment_end)),
+    })
+}
+
+fn build_inline_struct_edit(
+    source: &str,
     parsed_struct: &ParsedStruct,
     reordered_indices: &[usize],
-) -> Option<String> {
-    let open = line.find('{')?;
-    let close = line.rfind('}')?;
-    if close <= open {
+) -> Option<TextEdit> {
+    let (open, close) = parsed_struct.body_span?;
+    let bytes = source.as_bytes();
+    if open >= close || close >= bytes.len() || bytes[open] != b'{' || bytes[close] != b'}' {
         return None;
     }
 
-    let body = &line[open + 1..close];
-    let pieces: Vec<&str> = body
-        .split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if pieces.len() <= 1 {
+    let (line_start, line_end) = line_byte_bounds(source, parsed_struct.line)?;
+    if open < line_start || close >= line_end || source[open..=close].contains('\n') {
         return None;
     }
 
-    // Map each field index to its semicolon-delimited piece.
-    let mut piece_of = Vec::with_capacity(parsed_struct.fields.len());
-    let mut p_idx = 0usize;
-    let mut remaining_in_group = 0usize;
-    let mut last_group = 0usize;
+    let mut unique_spans: Vec<(usize, usize)> = Vec::new();
+    let mut span_of_field: Vec<usize> = Vec::with_capacity(parsed_struct.fields.len());
     for f in &parsed_struct.fields {
-        if f.shared_line_group != 0 && f.shared_line_group == last_group && remaining_in_group > 0 {
-            piece_of.push(p_idx.saturating_sub(1));
-            remaining_in_group -= 1;
-        } else {
-            let assigned = p_idx.min(pieces.len() - 1);
-            piece_of.push(assigned);
-            if f.shared_line_group != 0 {
-                last_group = f.shared_line_group;
-                let count = parsed_struct
-                    .fields
-                    .iter()
-                    .filter(|x| x.shared_line_group == f.shared_line_group)
-                    .count();
-                remaining_in_group = count.saturating_sub(1);
-            } else {
-                last_group = 0;
-                remaining_in_group = 0;
+        let (s, e) = f.stmt_span?;
+        if s <= open
+            || s >= e
+            || e > close
+            || !source.is_char_boundary(s)
+            || !source.is_char_boundary(e)
+        {
+            return None;
+        }
+        if let Some(&(prev_s, prev_e)) = unique_spans.last() {
+            if (s, e) == (prev_s, prev_e) {
+                span_of_field.push(unique_spans.len() - 1);
+                continue;
             }
-            p_idx += 1;
+            if s < prev_e {
+                return None;
+            }
+        }
+        unique_spans.push((s, e));
+        span_of_field.push(unique_spans.len() - 1);
+    }
+    if unique_spans.len() <= 1 {
+        return None;
+    }
+
+    for &(s, e) in &unique_spans {
+        if !is_balanced_go_fragment(&source[s..e]) {
+            return None;
         }
     }
 
-    let mut seen_pieces = HashSet::new();
-    let mut ordered = Vec::new();
+    let mut effective_spans = unique_spans.clone();
+
+    let lead = scan_inline_gap(&source[open + 1..unique_spans[0].0])?;
+    if let Some((cs, _)) = lead.comment_after_last_semi {
+        effective_spans[0].0 = (open + 1) + cs;
+    }
+
+    for j in 1..unique_spans.len() {
+        let gap_base = unique_spans[j - 1].1;
+        let gap = scan_inline_gap(&source[gap_base..unique_spans[j].0])?;
+        if !gap.has_semi {
+            return None;
+        }
+        if let Some((cs, _)) = gap.comment_after_last_semi {
+            effective_spans[j].0 = gap_base + cs;
+        }
+    }
+
+    let trail_base = unique_spans[unique_spans.len() - 1].1;
+    let trail = scan_inline_gap(&source[trail_base..close])?;
+    let trailing_comment = trail
+        .comment_after_last_semi
+        .map(|(cs, ce)| &source[trail_base + cs..trail_base + ce]);
+
+    let mut seen_spans = HashSet::new();
+    let mut ordered = Vec::with_capacity(effective_spans.len());
     for &idx in reordered_indices {
-        if let Some(&pi) = piece_of.get(idx) {
-            if seen_pieces.insert(pi) {
-                ordered.push(pieces[pi]);
-            }
+        let &span_idx = span_of_field.get(idx)?;
+        if seen_spans.insert(span_idx) {
+            let (s, e) = effective_spans[span_idx];
+            ordered.push(&source[s..e]);
         }
     }
-    for (pi, piece) in pieces.iter().enumerate() {
-        if seen_pieces.insert(pi) {
-            ordered.push(*piece);
-        }
+    if seen_spans.len() != effective_spans.len() {
+        return None;
     }
 
-    Some(format!("{} {} {}", &line[..=open], ordered.join("; "), &line[close..]))
+    let joined = ordered.join("; ");
+    let replacement = match trailing_comment {
+        Some(tc) => format!("{{ {joined}; {tc} }}"),
+        None => format!("{{ {joined} }}"),
+    };
+    if replacement == &source[open..=close] {
+        return None;
+    }
+
+    let start_col = source[line_start..open].encode_utf16().count() as u32;
+    let end_col = source[line_start..=close].encode_utf16().count() as u32;
+    Some(TextEdit {
+        range: Range::new(
+            Position::new(parsed_struct.line, start_col),
+            Position::new(parsed_struct.line, end_col),
+        ),
+        text: replacement,
+    })
 }
 
 #[cfg(test)]
