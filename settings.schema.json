@@ -37,6 +37,13 @@
       "group": "Visualizer UI",
       "default": true
     },
+    "compactHoverMap": {
+      "type": "boolean",
+      "title": "Compact Hover Memory Map",
+      "description": "Use the compact 16-byte-row ASCII map with a single-line legend in hover tooltips instead of 8-byte rows with a per-field legend table.",
+      "group": "Visualizer UI",
+      "default": false
+    },
     "showInlineAnnotations": {
       "type": "boolean",
       "title": "Show Inline Memory Annotations",

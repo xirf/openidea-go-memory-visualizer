@@ -11,6 +11,25 @@ pub fn render_ascii_map(layout: &StructLayout, bytes_per_row: usize) -> String {
         layout.gc_ptr_bytes,
         &layout.fields,
         bytes_per_row.max(4),
+        false,
+    )
+}
+
+/// Hover tooltip map: 8-byte (word) rows with a one-field-per-line legend,
+/// or the single-line `legend:` form used by Copy ASCII when `compact`.
+pub fn render_hover_map(layout: &StructLayout, compact: bool) -> String {
+    if compact {
+        return render_ascii_map(layout, 16);
+    }
+    render_ascii_for_fields(
+        &layout.name,
+        layout.total_size,
+        layout.pack_score_pct,
+        layout.total_padding,
+        layout.gc_ptr_bytes,
+        &layout.fields,
+        8,
+        true,
     )
 }
 
@@ -23,6 +42,7 @@ pub fn render_optimized_ascii_map(layout: &StructLayout, bytes_per_row: usize) -
         layout.optimization.optimized_gc_ptr_bytes,
         &layout.optimization.optimized_fields,
         bytes_per_row.max(4),
+        false,
     )
 }
 
@@ -34,6 +54,7 @@ fn render_ascii_for_fields(
     gc_ptr_bytes: usize,
     fields: &[FieldLayout],
     row_width: usize,
+    table_legend: bool,
 ) -> String {
     if total_size == 0 {
         return format!("{title}  0B  (empty struct)");
@@ -70,7 +91,31 @@ fn render_ascii_for_fields(
         offset = end;
     }
 
-    lines.push(format!("legend: {}  .=padding", legend.join("  ")));
+    if table_legend {
+        let name_w = fields.iter().map(|f| f.name.len()).max().unwrap_or(0);
+        let range_w = fields
+            .iter()
+            .map(|f| format!("{}..{}", f.offset, f.offset + f.size).len())
+            .max()
+            .unwrap_or(0);
+        lines.push(String::new());
+        for (idx, f) in fields.iter().enumerate() {
+            let range = format!("{}..{}", f.offset, f.offset + f.size);
+            let ptr = if f.is_pointer_bearing { "  ptr" } else { "" };
+            lines.push(format!(
+                "{}  {:<name_w$}  {:>range_w$}  {:>3}B{ptr}",
+                symbols[idx % symbols.len()],
+                f.name,
+                range,
+                f.size,
+            ));
+        }
+        if total_padding > 0 {
+            lines.push(format!(".  padding  {total_padding}B"));
+        }
+    } else {
+        lines.push(format!("legend: {}  .=padding", legend.join("  ")));
+    }
     lines.join("\n")
 }
 
@@ -91,5 +136,13 @@ mod tests {
         let ascii = render_ascii_map(&layout, 16);
         assert!(ascii.contains("0000  A.......BBBBBBBB"));
         assert!(ascii.contains("legend: A=A (1B)  B=B (8B)  .=padding"));
+
+        let hover = render_hover_map(&layout, false);
+        assert!(hover.contains("0000  A.......
+0008  BBBBBBBB"));
+        assert!(hover.contains("A  A   0..1    1B
+B  B  8..16    8B"));
+        assert!(hover.contains(".  padding  7B"));
+        assert_eq!(render_hover_map(&layout, true), ascii);
     }
 }

@@ -485,6 +485,132 @@
       .join("");
   }
 
+  // Native <select> popups can't be themed, so mirror OpenIDEA's ui/Select: a framed trigger
+  // plus a listbox with a check. The hidden <select> keeps the value and fires "change", so
+  // existing handlers and programmatic `.value =` writes keep working.
+  const CHEVRON =
+    '<svg class="combo-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHECK =
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function enhanceSelect(sel) {
+    const valueProp = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "combo";
+    trigger.title = sel.title;
+    trigger.setAttribute("aria-label", sel.title);
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.innerHTML = `<span class="combo-value"></span>${CHEVRON}`;
+    const list = document.createElement("div");
+    list.className = "combo-popup hidden";
+    list.id = `${sel.id}-list`;
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", sel.title);
+    list.tabIndex = -1;
+    trigger.setAttribute("aria-controls", list.id);
+    sel.classList.add("hidden");
+    sel.after(trigger);
+    document.body.append(list);
+
+    // The "" option ("Export…") is a placeholder label, not a choice.
+    const items = () => [...sel.options].filter((o) => o.value !== "");
+    let active = -1;
+    const sync = () => {
+      trigger.firstChild.textContent = sel.selectedOptions[0]?.text ?? "";
+    };
+    Object.defineProperty(sel, "value", {
+      get: () => valueProp.get.call(sel),
+      set: (v) => {
+        valueProp.set.call(sel, v);
+        sync();
+      },
+    });
+
+    const setActive = (i) => {
+      active = i;
+      [...list.children].forEach((row, j) => row.classList.toggle("active", j === i));
+      list.setAttribute("aria-activedescendant", `${list.id}-${i}`);
+      list.children[i]?.scrollIntoView({ block: "nearest" });
+    };
+
+    function open() {
+      list.innerHTML = "";
+      items().forEach((o, i) => {
+        const row = document.createElement("div");
+        const selected = o.value === sel.value;
+        row.id = `${list.id}-${i}`;
+        row.className = "combo-option";
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", selected ? "true" : "false");
+        row.innerHTML = `<span class="combo-check">${selected ? CHECK : ""}</span>`;
+        row.append(o.text);
+        row.addEventListener("mousedown", (e) => e.preventDefault());
+        row.addEventListener("mousemove", () => active !== i && setActive(i));
+        row.addEventListener("click", () => choose(i));
+        list.append(row);
+      });
+      list.classList.remove("hidden");
+      const r = trigger.getBoundingClientRect();
+      list.style.minWidth = `${r.width}px`;
+      const w = list.offsetWidth;
+      const h = list.offsetHeight;
+      list.style.left = `${Math.max(4, Math.min(r.left, innerWidth - w - 4))}px`;
+      list.style.top = `${r.bottom + 2 + h > innerHeight && r.top - 2 - h > 0 ? r.top - 2 - h : r.bottom + 2}px`;
+      trigger.setAttribute("aria-expanded", "true");
+      setActive(Math.max(0, items().findIndex((o) => o.value === sel.value)));
+      list.focus();
+    }
+
+    function close(refocus) {
+      if (list.classList.contains("hidden")) return;
+      list.classList.add("hidden");
+      trigger.setAttribute("aria-expanded", "false");
+      if (refocus) trigger.focus();
+    }
+
+    function choose(i) {
+      const o = items()[i];
+      close(true);
+      if (!o || o.value === sel.value) return;
+      sel.value = o.value;
+      sel.dispatchEvent(new Event("change"));
+    }
+
+    // Keep focus in the open list so a click on the trigger toggles instead of blur-then-reopen.
+    trigger.addEventListener("mousedown", (e) => e.preventDefault());
+    trigger.addEventListener("click", () =>
+      list.classList.contains("hidden") ? open() : close(true)
+    );
+    trigger.addEventListener("keydown", (e) => {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        open();
+      }
+    });
+    list.addEventListener("keydown", (e) => {
+      const n = items().length;
+      const moves = { ArrowDown: active + 1, ArrowUp: active - 1, Home: 0, End: n - 1 };
+      if (e.key in moves) {
+        e.preventDefault();
+        setActive(Math.max(0, Math.min(n - 1, moves[e.key])));
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        choose(active);
+      } else if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        close(true);
+      }
+    });
+    list.addEventListener("focusout", () => close(false));
+    window.addEventListener("resize", () => close(false));
+    document.addEventListener("scroll", (e) => e.target !== list && close(false), true);
+    sync();
+  }
+
+  ["arch-select", "export-file-select", "export-ws-select"].forEach((id) => enhanceSelect($(id)));
+
   // Event Wiring
   document.querySelectorAll(".tab").forEach((el) => {
     el.addEventListener("click", () => switchTab(el.dataset.tab));

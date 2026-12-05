@@ -1,11 +1,11 @@
 id = "xirf.go-memory-visualizer"
 name = "Go Memory Layout Visualizer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Interactive Go struct memory layout visualizer, padding & 64-byte cache-line analyzer, Go GC ptrdata optimizer, and one-click field reorderer designed for OpenIDEA."
 authors = ["xirf", "RhinoSoftware (original VS Code Go Memory Visualizer inspiration)"]
 homepage = "https://github.com/xirf/openidea-go-memory-visualizer"
 license = "MIT"
-change-notes = "0.1.0 — Initial release: Go ABI calculator (amd64/arm64/386/arm/wasm), inlay hints, padding decorations, markdown hover with ASCII byte map, quick-fix & CodeLens optimizer, GC ptrdata & heap size class analysis, 64B cache-line & false-sharing checks, native diff preview, workspace scan, and IntelliJ-native tool window UI."
+change-notes = "0.2.0 — Hover memory map uses 8-byte word rows with a per-field legend table (new Compact Hover Memory Map setting restores the previous form); tool window dropdowns match OpenIDEA's native combo box; tool window adapts to narrow widths; fixed clipped text in the architecture dropdown. 0.1.0 — Initial release: Go ABI calculator (amd64/arm64/386/arm/wasm), inlay hints, padding decorations, markdown hover with ASCII byte map, quick-fix & CodeLens optimizer, GC ptrdata & heap size class analysis, 64B cache-line & false-sharing checks, native diff preview, workspace scan, and IntelliJ-native tool window UI."
 categories = ["languages", "tools"]
 icon = "icons/icon.svg"
 icon-dark = "icons/icon_dark.svg"

@@ -131,6 +131,7 @@ pub struct PluginSettings {
     pub confirm_before_optimize: bool,
     pub use_known_stdlib_types: bool,
     pub resolve_package_types: bool,
+    pub compact_hover_map: bool,
 }
 
 impl Default for PluginSettings {
@@ -149,6 +150,7 @@ impl Default for PluginSettings {
             confirm_before_optimize: true,
             use_known_stdlib_types: true,
             resolve_package_types: true,
+            compact_hover_map: false,
         }
     }
 }

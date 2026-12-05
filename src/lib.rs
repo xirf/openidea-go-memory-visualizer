@@ -31,7 +31,7 @@ use openidea_plugin::{
 use serde_json::{Value, json};
 
 use crate::calculator::MemoryCalculator;
-use crate::memory_map::{render_ascii_map, render_optimized_ascii_map};
+use crate::memory_map::{render_ascii_map, render_hover_map, render_optimized_ascii_map};
 use crate::optimizer::{apply_edits_to_string, build_all_struct_edits, build_struct_edit};
 use crate::parser::parse_go_file;
 use crate::report::{ReportFormat, render_file_report, render_workspace_report};
@@ -125,6 +125,9 @@ impl GoMemoryPlugin {
         }
         if let Some(v) = host::setting_bool("resolvePackageTypes") {
             s.resolve_package_types = v;
+        }
+        if let Some(v) = host::setting_bool("compactHoverMap") {
+            s.compact_hover_map = v;
         }
 
         // Quick-toggle overrides stored in optional plugin storage take precedence.
@@ -1102,6 +1105,7 @@ impl HoverProvider for GoMemoryPlugin {
 
         let project = host::project_of(&doc.path);
         let arch = self.settings.architecture.as_str();
+        let compact_map = self.settings.compact_hover_map;
         let (_, layouts) = self.analyze_document(&doc.path, doc.version, &doc.text, project.as_ref());
         let st = layouts
             .iter()
@@ -1128,7 +1132,7 @@ impl HoverProvider for GoMemoryPlugin {
                 "**Layout is optimal** for this architecture.".to_owned()
             };
 
-            let ascii = render_ascii_map(st, 16);
+            let ascii = render_hover_map(st, compact_map);
             let md = format!(
                 "### Go Memory Layout — `{}` (`{arch}`)\n\n\
                 | Size | Align | Padding | Pack Score | Heap Class | GC `ptrdata` | Cache Lines |\n\
@@ -1685,7 +1689,7 @@ type Sparse struct {
         let hover = plugin.hover(&doc, Position::new(2, 5)).expect("struct hover");
         assert!(hover.markdown.contains("Sparse"));
         assert!(hover.markdown.contains("40 B"));
-        assert!(hover.markdown.contains("legend:"));
+        assert!(hover.markdown.contains("0008  "));
 
         mock.refresh_diagnostics(&mut plugin);
         let diags = &mock.provider_diagnostics()["/project/demo.go"];

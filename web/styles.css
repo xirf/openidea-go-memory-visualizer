@@ -82,6 +82,9 @@ body {
   align-items: stretch;
   gap: 2px;
   height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tab {
@@ -95,6 +98,8 @@ body {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   transition: color 120ms ease;
 }
 
@@ -121,13 +126,16 @@ body {
 .topbar-actions {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 4px;
 }
 
 .select-compact,
 .input-compact {
+  box-sizing: border-box;
   height: 22px;
   padding: 0 6px;
+  line-height: normal;
   font-family: inherit;
   font-size: 11px;
   color: var(--openidea-fg);
@@ -140,6 +148,95 @@ body {
 .select-compact:focus,
 .input-compact:focus {
   border-color: var(--openidea-focus-ring, var(--openidea-accent));
+}
+
+/* Mirrors OpenIDEA ui/Select: framed trigger, chevron, popup list with a check column. */
+.combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 76px;
+  max-width: 100%;
+  padding: 0 4px 0 8px;
+  font: inherit;
+  font-size: 11px;
+  line-height: normal;
+  color: var(--openidea-fg-strong, var(--openidea-fg));
+  background: var(--openidea-bg-input, var(--openidea-bg));
+  border: 0;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--openidea-border);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.combo[aria-expanded="true"],
+.combo:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--openidea-focus-ring, var(--openidea-accent)),
+    0 0 0 1px var(--openidea-focus-ring, var(--openidea-accent));
+}
+
+.combo-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.combo-chevron {
+  flex: none;
+  color: var(--openidea-fg-muted);
+}
+
+.combo-popup {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px 0;
+  font-size: 11px;
+  background: var(--openidea-bg-elevated, var(--openidea-bg));
+  border: 1px solid var(--openidea-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  outline: none;
+}
+
+.combo-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--openidea-fg);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.combo-option.active {
+  background: var(--openidea-bg-selected, var(--openidea-bg-hover));
+  color: var(--openidea-fg-strong, var(--openidea-fg));
+}
+
+.combo-check {
+  display: inline-flex;
+  flex: none;
+  width: 12px;
+  color: var(--openidea-fg-muted);
+}
+
+@media (forced-colors: active) {
+  .combo {
+    border: 1px solid ButtonText;
+  }
 }
 
 .icon-btn {
@@ -325,6 +422,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
   min-height: 22px;
 }
@@ -522,6 +620,7 @@ body {
 .action-left,
 .action-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
 }
@@ -580,7 +679,7 @@ body {
   justify-content: center;
   font-size: 9.5px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
   position: relative;
   overflow: hidden;
   border: 1px solid transparent;
@@ -710,7 +809,8 @@ body {
   white-space: nowrap;
 }
 
-.data-table tbody tr {
+#fields-tbody tr,
+#ws-tbody tr {
   cursor: pointer;
 }
 
